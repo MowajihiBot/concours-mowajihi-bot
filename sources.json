@@ -1,0 +1,71 @@
+{
+  "sources": [
+    {
+      "id": "ofppt",
+      "name": "OFPPT",
+      "urls": [
+        "https://www.ofppt.ma/fr/actualites",
+        "https://www.myway.ac.ma/"
+      ],
+      "enabled": true
+    },
+    {
+      "id": "ens",
+      "name": "Écoles Normales Supérieures",
+      "urls": [
+        "https://www.cursussup.gov.ma/",
+        "https://ens.um5.ac.ma/concours-dacces",
+        "https://ens.usmba.ac.ma/annonces_le",
+        "https://www.ens.umi.ac.ma/",
+        "https://ens.uca.ma/recrutement",
+        "https://www.enscasa.ma/"
+      ],
+      "enabled": true
+    },
+    {
+      "id": "ispits",
+      "name": "ISPITS",
+      "urls": [
+        "https://ispits.sante.gov.ma/",
+        "https://www.sante.gov.ma/Pages/Org%20sous-tutelle/ISPITS.aspx"
+      ],
+      "enabled": true
+    },
+    {
+      "id": "ensa",
+      "name": "ENSA",
+      "urls": [
+        "https://www.cursussup.gov.ma/",
+        "https://ensat.ac.ma/",
+        "https://ensas.uca.ma/"
+      ],
+      "enabled": true
+    },
+    {
+      "id": "ensam",
+      "name": "ENSAM",
+      "urls": [
+        "https://www.ensam-umi.ac.ma/category/actualites/",
+        "https://ensam.um5.ac.ma/Avis-aux-etudiants",
+        "https://www.ensam-casa.ma/articles?id=1"
+      ],
+      "enabled": true
+    },
+    {
+      "id": "iscae",
+      "name": "ISCAE",
+      "urls": [
+        "https://groupeiscae.ma/fr/concours/"
+      ],
+      "enabled": true
+    },
+    {
+      "id": "arm",
+      "name": "Académie Royale Militaire",
+      "urls": [
+        "https://recrutement.far.ma"
+      ],
+      "enabled": true
+    }
+  ]
+}
