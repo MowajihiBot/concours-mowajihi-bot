@@ -1,6 +1,4 @@
-import os
 import json
-import hashlib
 from urllib.parse import urljoin
 
 import requests
@@ -8,7 +6,6 @@ from bs4 import BeautifulSoup
 
 
 SOURCES_FILE = "sources.json"
-STATE_FILE = "state.json"
 
 KEYWORDS = [
     "concours",
@@ -24,98 +21,70 @@ KEYWORDS = [
 ]
 
 
-def read_json(path, default):
+def read_sources():
+    with open(SOURCES_FILE, "r", encoding="utf-8") as file:
+        return json.load(file)
+
+
+def scan_page(page_url, source_name):
+    print(f"\n--- كنفتش: {source_name} ---")
+    print(f"الموقع: {page_url}")
+
     try:
-        with open(path, "r", encoding="utf-8") as file:
-            return json.load(file)
-    except (FileNotFoundError, json.JSONDecodeError):
-        return default
+        response = requests.get(
+            page_url,
+            timeout=25,
+            headers={"User-Agent": "Mozilla/5.0 ConcoursMowajihiBot/1.0"},
+        )
+        response.raise_for_status()
 
+    except requests.RequestException as error:
+        print(f"تعذر فتح الموقع: {error}")
+        return []
 
-def write_json(path, data):
-    with open(path, "w", encoding="utf-8") as file:
-        json.dump(data, file, ensure_ascii=False, indent=2)
+    soup = BeautifulSoup(response.text, "html.parser")
+    found_links = []
 
+    for link in soup.find_all("a", href=True):
+        title = link.get_text(" ", strip=True)
+        target_url = urljoin(page_url, link["href"])
 
-def send_telegram_message(message):
-    token = os.environ["TELEGRAM_BOT_TOKEN"]
-    chat_id = os.environ["TELEGRAM_CHAT_ID"]
+        searchable_text = f"{title} {target_url}".lower()
 
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
-    response = requests.post(
-        url,
-        data={"chat_id": chat_id, "text": message},
-        timeout=30,
-    )
-    response.raise_for_status()
+        if any(keyword in searchable_text for keyword in KEYWORDS):
+            found_links.append((title or "رابط بلا عنوان", target_url))
 
-    result = response.json()
-    if not result.get("ok"):
-        raise RuntimeError("Telegram message sending failed.")
+    # حذف الروابط المكررة داخل نفس الصفحة
+    unique_links = list(dict.fromkeys(found_links))
 
+    print(f"عدد الروابط المحتملة: {len(unique_links)}")
 
-def make_id(url):
-    return hashlib.sha256(url.encode("utf-8")).hexdigest()
+    for title, url in unique_links[:15]:
+        print(f"- {title}\n  {url}")
+
+    if len(unique_links) > 15:
+        print(f"... كاينين {len(unique_links) - 15} روابط أخرى ما تعرضوش هنا.")
+
+    return unique_links
 
 
 def main():
-    sources_data = read_json(SOURCES_FILE, {"sources": []})
-    state = read_json(STATE_FILE, {})
-    known_links = set(state.get("known_links", []))
+    data = read_sources()
+    total = 0
 
-    new_links = []
-
-    for source in sources_data.get("sources", []):
+    for source in data.get("sources", []):
         if not source.get("enabled", True):
             continue
 
-        source_name = source.get("name", source.get("id", "Source"))
+        source_name = source.get("name", source.get("id", "موقع"))
 
         for page_url in source.get("urls", []):
-            try:
-                response = requests.get(
-                    page_url,
-                    timeout=30,
-                    headers={"User-Agent": "ConcoursMowajihiBot/1.0"},
-                )
-                response.raise_for_status()
+            links = scan_page(page_url, source_name)
+            total += len(links)
 
-                soup = BeautifulSoup(response.text, "html.parser")
-
-                for link in soup.find_all("a", href=True):
-                    title = link.get_text(" ", strip=True)
-                    target_url = urljoin(page_url, link["href"])
-                    searchable_text = f"{title} {target_url}".lower()
-
-                    if not any(word in searchable_text for word in KEYWORDS):
-                        continue
-
-                    link_id = make_id(target_url)
-
-                    if link_id in known_links:
-                        continue
-
-                    known_links.add(link_id)
-                    new_links.append(
-                        f"📢 إعلان محتمل — {source_name}\n"
-                        f"{title or 'رابط إعلان'}\n"
-                        f"{target_url}"
-                    )
-
-                print(f"Checked: {page_url}")
-
-            except requests.RequestException as error:
-                print(f"Could not check {page_url}: {error}")
-
-    if new_links:
-        for message in new_links:
-            send_telegram_message(message)
-        print(f"Sent {len(new_links)} new links.")
-    else:
-        print("No new matching links found.")
-
-    state["known_links"] = sorted(known_links)
-    write_json(STATE_FILE, state)
+    print("\nانتهى الاختبار.")
+    print(f"مجموع الروابط المحتملة: {total}")
+    print("هاد النسخة اختبار فقط: ما صيفطات حتى رسالة وما بدلات حتى ملف.")
 
 
 if __name__ == "__main__":
