@@ -4,7 +4,7 @@ import json
 import time
 import requests
 
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 from urllib.parse import urljoin, urldefrag
 
 from bs4 import BeautifulSoup
@@ -13,7 +13,7 @@ from google.genai import types
 
 
 # =====================================
-# MOWAJIHI BOT - CONFIGURATION
+# CONFIGURATION
 # =====================================
 
 SOURCES_FILE = "sources.json"
@@ -43,7 +43,7 @@ KEYWORDS = [
     "fst", "faculte", "faculté",
     "مباراة", "التسجيل", "منحة", "المنح",
     "باك حر", "نتائج", "ولوج", "مدرسة",
-    "جامعة", "معهد", "مؤسسة", "مباراة"
+    "جامعة", "معهد", "مؤسسة"
 ]
 
 
@@ -59,7 +59,6 @@ SYSTEM_PROMPT = """
 المهمة والجديدة فقط.
 
 اهتم بالمواضيع التالية:
-
 1. مباريات ولوج المدارس والمعاهد والجامعات.
 2. التسجيلات والترشيحات وإعادة التسجيل.
 3. المنح الجامعية.
@@ -72,7 +71,6 @@ SYSTEM_PROMPT = """
 10. المستجدات الجامعية والتعليمية بالمغرب.
 
 قواعد مهمة:
-
 - أعط الأولوية للأخبار المنشورة حديثاً.
 - استبعد الأخبار التي مر على نشرها أكثر من 30 يوماً،
   إلا إذا كان المقال يتضمن أجلاً مستقبلياً لم ينته بعد.
@@ -152,7 +150,10 @@ def get_page(url):
             headers=HEADERS,
             timeout=20
         )
+
+        response.encoding = response.apparent_encoding
         response.raise_for_status()
+
         return BeautifulSoup(response.text, "html.parser")
 
     except requests.RequestException as error:
@@ -166,6 +167,7 @@ def get_page(url):
 # =====================================
 
 def is_candidate(title, url):
+
     title = title.lower()
     url = url.lower()
 
@@ -188,6 +190,7 @@ def is_candidate(title, url):
 
 
 def discover_articles(page_url, source_name):
+
     print(f"\nكنفتش في {source_name}...")
 
     soup = get_page(page_url)
@@ -229,12 +232,12 @@ def discover_articles(page_url, source_name):
 # =====================================
 
 def extract_article(article):
+
     soup = get_page(article["url"])
 
     if not soup:
         return None
 
-    # Title
     title = ""
 
     og_title = soup.find(
@@ -253,20 +256,19 @@ def extract_article(article):
     if not title:
         title = article["title"]
 
-    # Description
     description = ""
 
     for attr in [
         {"name": "description"},
         {"property": "og:description"}
     ]:
+
         tag = soup.find("meta", attrs=attr)
 
         if tag and tag.get("content"):
             description = tag["content"]
             break
 
-    # Publication date
     publication_date = ""
 
     for attr in [
@@ -274,6 +276,7 @@ def extract_article(article):
         {"name": "date"},
         {"itemprop": "datePublished"}
     ]:
+
         tag = soup.find("meta", attrs=attr)
 
         if tag and tag.get("content"):
@@ -281,6 +284,7 @@ def extract_article(article):
             break
 
     if not publication_date:
+
         time_tag = soup.find("time")
 
         if time_tag:
@@ -289,14 +293,12 @@ def extract_article(article):
                 or time_tag.get_text(" ", strip=True)
             )
 
-    # Remove unnecessary elements
     for tag in soup([
         "script", "style", "nav", "footer",
         "header", "aside", "form", "iframe"
     ]):
         tag.decompose()
 
-    # Main content
     main = (
         soup.find("article")
         or soup.find("main")
@@ -307,6 +309,7 @@ def extract_article(article):
     paragraphs = []
 
     for p in main.find_all(["p", "h2", "h3"]):
+
         text = clean_text(p.get_text(" ", strip=True))
 
         if len(text) > 35:
@@ -334,7 +337,7 @@ def extract_article(article):
 
 
 # =====================================
-# GEMINI ANALYSIS
+# GEMINI ANALYSIS WITH RETRY
 # =====================================
 
 def analyze_with_gemini(articles):
@@ -364,33 +367,80 @@ def analyze_with_gemini(articles):
     print(f"النموذج: {MODEL}")
     print(f"عدد المقالات: {len(articles)}")
 
-    try:
-        response = client.models.generate_content(
-            model=MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                temperature=0.2,
-                max_output_tokens=MAX_OUTPUT_TOKENS,
-                response_mime_type="application/json"
+    delays = [10, 20, 40]
+
+    temporary_errors = [
+        "503", "429", "500", "502", "504",
+        "UNAVAILABLE", "RESOURCE_EXHAUSTED",
+        "INTERNAL", "DEADLINE_EXCEEDED"
+    ]
+
+    for attempt in range(4):
+
+        try:
+
+            print(f"\nمحاولة Gemini رقم {attempt + 1}/4")
+
+            response = client.models.generate_content(
+                model=MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0.2,
+                    max_output_tokens=MAX_OUTPUT_TOKENS,
+                    response_mime_type="application/json"
+                )
             )
-        )
 
-        result = json.loads(response.text)
+            if not response.text:
+                print("Gemini أرجع استجابة فارغة.")
+                return None
 
-        if not isinstance(result, dict):
-            return None
+            result = json.loads(response.text)
 
-        if not isinstance(result.get("articles"), list):
-            return None
+            if not isinstance(result, dict):
+                print("صيغة JSON غير صحيحة.")
+                return None
 
-        print("Gemini حلل الأخبار بنجاح.")
+            if not isinstance(result.get("articles"), list):
+                print("قائمة الأخبار غير موجودة.")
+                return None
 
-        return result["articles"]
+            print("Gemini حلل الأخبار بنجاح.")
 
-    except Exception as error:
-        print("وقع خطأ أثناء تحليل Gemini:")
-        print(str(error))
-        return None
+            return result["articles"]
+
+        except Exception as error:
+
+            error_text = str(error).upper()
+
+            print("وقع خطأ أثناء تحليل Gemini:")
+            print(str(error))
+
+            is_temporary = any(
+                code in error_text
+                for code in temporary_errors
+            )
+
+            if not is_temporary:
+                print("الخطأ غير مؤقت. لن نعيد المحاولة.")
+                return None
+
+            if attempt < 3:
+
+                wait_time = delays[attempt]
+
+                print(
+                    f"غادي نعاود المحاولة بعد {wait_time} ثانية..."
+                )
+
+                time.sleep(wait_time)
+
+            else:
+
+                print("فشلت جميع محاولات Gemini.")
+                return None
+
+    return None
 
 
 # =====================================
@@ -402,6 +452,7 @@ def build_report(articles):
     today = datetime.now().strftime("%d-%m-%Y")
 
     if not articles:
+
         return (
             "📚 MOWAJIHI | موجز أخبار التعليم\n"
             f"📅 {today}\n\n"
@@ -459,6 +510,7 @@ def send_telegram(message):
     for chunk in chunks:
 
         try:
+
             response = requests.post(
                 f"https://api.telegram.org/bot{token}/sendMessage",
                 json={
@@ -475,6 +527,7 @@ def send_telegram(message):
                 return False
 
         except requests.RequestException as error:
+
             print(f"Telegram error: {error}")
             return False
 
@@ -508,6 +561,7 @@ def main():
     candidates = []
 
     # 1. Discover articles
+
     for source in sources_data.get("sources", []):
 
         if not source.get("enabled", True):
@@ -525,9 +579,11 @@ def main():
             candidates.extend(discovered)
 
     # 2. Remove duplicates and processed articles
+
     unique = {}
 
     for article in candidates:
+
         url = article["url"]
 
         if url not in processed_urls:
@@ -544,6 +600,7 @@ def main():
         return
 
     # 3. Extract article content
+
     extracted = []
 
     for article in candidates:
@@ -561,7 +618,8 @@ def main():
         print("لم يتم استخراج أي محتوى.")
         return
 
-    # 4. Gemini analysis - ONE CALL
+    # 4. Gemini analysis
+
     analyzed = analyze_with_gemini(extracted)
 
     if analyzed is None:
@@ -569,24 +627,30 @@ def main():
         return
 
     # 5. Build report
+
     report = build_report(analyzed)
 
     print("\n========== REPORT ==========\n")
     print(report)
 
     # 6. Test mode
+
     if DRY_RUN:
+
         print("\nDRY_RUN=True")
         print("اختبار فقط: لم يتم إرسال Telegram.")
         print("لم يتم تسجيل المقالات كمعالجة.")
         return
 
     # 7. Send report
+
     if not send_telegram(report):
+
         print("فشل إرسال Telegram.")
         return
 
-    # 8. Save processed URLs only after success
+    # 8. Save processed URLs
+
     processed_urls.update(
         article["url"] for article in extracted
     )
