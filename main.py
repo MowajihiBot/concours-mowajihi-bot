@@ -12,19 +12,18 @@ from google import genai
 from google.genai import types
 
 
-# =========================================================
+# =====================================================
 # CONFIGURATION
-# =========================================================
+# =====================================================
 
 MODEL = "gemini-3.5-flash-lite"
 
 DRY_RUN = True
 
 MAX_ARTICLES_PER_SOURCE = 4
-MAX_ARTICLE_TEXT = 1500
-MAX_OUTPUT_TOKENS = 2500
+MAX_ARTICLE_TEXT = 2000
+MAX_OUTPUT_TOKENS = 3000
 TELEGRAM_MAX_LENGTH = 3900
-
 REQUEST_TIMEOUT = 25
 
 HEADERS = {
@@ -38,9 +37,9 @@ SOURCES_FILE = "sources.json"
 STATE_FILE = "state.json"
 
 
-# =========================================================
+# =====================================================
 # KEYWORDS
-# =========================================================
+# =====================================================
 
 KEYWORDS = [
     "concours",
@@ -63,10 +62,6 @@ KEYWORDS = [
     "recrutement",
     "préinscription",
     "preinscription",
-    "inscription en ligne",
-    "école",
-    "université",
-    "institut",
     "formation",
     "examen",
     "examens",
@@ -75,6 +70,11 @@ KEYWORDS = [
     "liste d’attente",
     "candidats",
     "candidat",
+    "école",
+    "ecole",
+    "université",
+    "universite",
+    "institut",
     "مباراة",
     "مباريات",
     "التسجيل",
@@ -96,17 +96,16 @@ KEYWORDS = [
 ]
 
 
-# =========================================================
-# GEMINI SYSTEM PROMPT
-# =========================================================
+# =====================================================
+# GEMINI INSTRUCTIONS
+# =====================================================
 
 SYSTEM_PROMPT = """
 أنت مساعد متخصص في متابعة أخبار التعليم والتوجيه الدراسي في المغرب.
 
-مهمتك تحليل المقالات المستخرجة من مواقع التوجيه المغربية
-وتحديد الأخبار المهمة التي تهم التلاميذ والطلبة.
+حلل المقالات المستخرجة من مواقع التوجيه المغربية.
 
-اهتم خصوصاً بالمواضيع التالية:
+اهتم بالمواضيع التالية:
 
 - مباريات ولوج المدارس والمعاهد.
 - التسجيلات والترشيحات.
@@ -115,31 +114,30 @@ SYSTEM_PROMPT = """
 - الجامعات والمدارس العمومية.
 - المؤسسات شبه العمومية والخاصة.
 - OFPPT.
-- ENSA و ENSAM و ENS و ENSAM.
+- ENSA و ENSAM و ENS.
 - ARM و ISPITS.
 - Facultés و Universités.
 - UM6P.
-- مباريات التوظيف المرتبطة بالتكوين والتعليم.
 - البكالوريا الحرة.
 - مواعيد الامتحانات والنتائج.
 - التوجيه وإعادة التوجيه.
 
-قواعد مهمة جداً:
+القواعد:
 
-1. لا تخترع أي معلومة غير موجودة في المقال.
-2. لا تعتبر المقال جديداً لمجرد أن الموقع أعاد نشره.
-3. انتبه إلى تاريخ نشر المقال إن كان متوفراً.
-4. لا تعرض الأخبار القديمة باعتبارها أخباراً جديدة.
-5. احذف المقالات غير المرتبطة بالتعليم والتوجيه في المغرب.
-6. احذف المقالات المكررة التي تتحدث عن نفس الخبر.
-7. إذا كان تاريخ الخبر غير واضح فلا تخترع تاريخاً.
-8. لا تستنتج أن التسجيل مفتوح أو مغلق دون دليل.
-9. اكتب باللغة العربية الواضحة والمختصرة.
-10. احتفظ بأسماء المؤسسات بالفرنسية عند الحاجة.
+1. لا تخترع أي معلومة.
+2. لا تعرض الأخبار القديمة باعتبارها أخباراً جديدة.
+3. احذف المقالات غير المرتبطة بالتعليم والتوجيه في المغرب.
+4. احذف المقالات المكررة.
+5. انتبه إلى تاريخ نشر المقال.
+6. لا تخترع تاريخاً إذا لم يكن موجوداً.
+7. لا تستنتج أن التسجيل مفتوح أو مغلق دون دليل.
+8. اكتب باللغة العربية الواضحة والمختصرة.
+9. احتفظ بأسماء المؤسسات بالفرنسية عند الحاجة.
+10. أدرج رابط المقال الأصلي.
 
-أخرج النتيجة بصيغة JSON فقط، دون Markdown ودون أي كلام خارج JSON.
+أخرج النتيجة بصيغة JSON فقط، دون Markdown أو كلام إضافي.
 
-الصيغة المطلوبة:
+الصيغة:
 
 {
   "articles": [
@@ -157,16 +155,15 @@ SYSTEM_PROMPT = """
 }
 
 إذا لم تجد أخباراً مهمة، أرجع:
-
 {
   "articles": []
 }
 """
 
 
-# =========================================================
+# =====================================================
 # LOAD CONFIGURATION
-# =========================================================
+# =====================================================
 
 def load_sources():
 
@@ -179,7 +176,8 @@ def load_sources():
         data = json.load(file)
 
     return [
-        source for source in data.get("sources", [])
+        source
+        for source in data.get("sources", [])
         if source.get("enabled", True)
     ]
 
@@ -213,9 +211,9 @@ def save_state(state):
         )
 
 
-# =========================================================
+# =====================================================
 # TEXT HELPERS
-# =========================================================
+# =====================================================
 
 def clean_text(text):
 
@@ -247,9 +245,9 @@ def normalize_url(url):
     ).geturl().rstrip("/")
 
 
-# =========================================================
-# HTTP REQUEST
-# =========================================================
+# =====================================================
+# DOWNLOAD PAGE
+# =====================================================
 
 def get_page(url):
 
@@ -263,21 +261,22 @@ def get_page(url):
 
         response.raise_for_status()
 
-        # معالجة ترميز النصوص العربية
-        response.encoding = response.apparent_encoding or "utf-8"
+        response.encoding = (
+            response.apparent_encoding or "utf-8"
+        )
 
         return response.text
 
     except requests.RequestException as error:
 
-        print(f"خطأ أثناء تحميل الصفحة: {error}")
+        print(f"خطأ تحميل الصفحة: {error}")
 
         return None
 
 
-# =========================================================
+# =====================================================
 # DISCOVER ARTICLES
-# =========================================================
+# =====================================================
 
 def discover_articles(source):
 
@@ -285,7 +284,7 @@ def discover_articles(source):
 
     for page_url in source.get("urls", []):
 
-        print(f"كنفتش في الصفحة: {page_url}")
+        print(f"كنفتش في: {page_url}")
 
         html = get_page(page_url)
 
@@ -309,10 +308,13 @@ def discover_articles(source):
 
             article_url = urljoin(page_url, href)
 
-            if urlparse(article_url).scheme not in ("http", "https"):
+            parsed_article = urlparse(article_url)
+            parsed_source = urlparse(page_url)
+
+            if parsed_article.scheme not in ("http", "https"):
                 continue
 
-            if urlparse(article_url).netloc != urlparse(page_url).netloc:
+            if parsed_article.netloc != parsed_source.netloc:
                 continue
 
             if len(title) < 12:
@@ -329,7 +331,6 @@ def discover_articles(source):
                 "source": source.get("name", "غير معروف")
             })
 
-    # إزالة الروابط المكررة
     unique = {}
 
     for article in discovered:
@@ -342,9 +343,9 @@ def discover_articles(source):
     return results
 
 
-# =========================================================
-# EXTRACT ARTICLE CONTENT
-# =========================================================
+# =====================================================
+# EXTRACT ARTICLE
+# =====================================================
 
 def extract_article(article):
 
@@ -355,7 +356,6 @@ def extract_article(article):
 
     soup = BeautifulSoup(html, "html.parser")
 
-    # العنوان
     title_tag = soup.find("h1")
 
     if title_tag:
@@ -365,7 +365,6 @@ def extract_article(article):
     else:
         title = article["title"]
 
-    # الوصف
     description = ""
 
     meta_description = soup.find(
@@ -378,7 +377,6 @@ def extract_article(article):
             meta_description.get("content", "")
         )
 
-    # تاريخ النشر
     publication_date = ""
 
     date_selectors = [
@@ -393,6 +391,7 @@ def extract_article(article):
         tag = soup.find("meta", attrs=selector)
 
         if tag:
+
             publication_date = clean_text(
                 tag.get("content", "")
             )
@@ -405,12 +404,12 @@ def extract_article(article):
         time_tag = soup.find("time")
 
         if time_tag:
+
             publication_date = clean_text(
                 time_tag.get("datetime")
                 or time_tag.get_text(" ", strip=True)
             )
 
-    # استخراج النص
     for tag in soup([
         "script",
         "style",
@@ -424,14 +423,16 @@ def extract_article(article):
 
     content = None
 
-    for selector in [
+    selectors = [
         "article",
         ".entry-content",
         ".post-content",
         ".article-content",
         ".content",
         "main"
-    ]:
+    ]
+
+    for selector in selectors:
 
         content = soup.select_one(selector)
 
@@ -480,9 +481,9 @@ def extract_article(article):
     }
 
 
-# =========================================================
+# =====================================================
 # GEMINI ANALYSIS
-# =========================================================
+# =====================================================
 
 def analyze_with_gemini(articles):
 
@@ -545,6 +546,9 @@ def analyze_with_gemini(articles):
             if "articles" not in result:
                 raise ValueError("حقل articles غير موجود")
 
+            if not isinstance(result["articles"], list):
+                raise ValueError("قائمة articles غير صحيحة")
+
             print("نجح تحليل Gemini!")
 
             return result["articles"]
@@ -573,7 +577,8 @@ def analyze_with_gemini(articles):
             )
 
             if not is_temporary:
-                print("الخطأ ليس مؤقتاً. لن نكرر المحاولة.")
+
+                print("الخطأ ليس مؤقتاً.")
                 return None
 
             if attempt < 3:
@@ -581,7 +586,7 @@ def analyze_with_gemini(articles):
                 delay = retry_delays[attempt]
 
                 print(
-                    f"غادي نعاود المحاولة بعد {delay} ثانية..."
+                    f"إعادة المحاولة بعد {delay} ثانية..."
                 )
 
                 time.sleep(delay)
@@ -591,9 +596,9 @@ def analyze_with_gemini(articles):
     return None
 
 
-# =========================================================
-# BUILD TELEGRAM REPORT
-# =========================================================
+# =====================================================
+# BUILD REPORT
+# =====================================================
 
 def build_report(articles):
 
@@ -604,9 +609,9 @@ def build_report(articles):
     if not articles:
 
         return (
-            f"📡 تقرير MOWAJIHI اليومي\n"
+            "📡 تقرير MOWAJIHI اليومي\n"
             f"📅 {today}\n\n"
-            f"لم يتم العثور على أخبار مهمة جديدة."
+            "لم يتم العثور على أخبار مهمة جديدة."
         )
 
     lines = [
@@ -638,10 +643,10 @@ def build_report(articles):
             f"⭐ الأهمية: {importance}",
             f"📍 الحالة: {status}",
             "",
-            f"📝 الملخص:",
+            "📝 الملخص:",
             summary,
             "",
-            f"🔗 رابط الخبر:",
+            "🔗 رابط الخبر:",
             url,
             "",
             "━━━━━━━━━━━━━━━━━━"
@@ -650,9 +655,9 @@ def build_report(articles):
     return "\n".join(lines)
 
 
-# =========================================================
-# TELEGRAM
-# =========================================================
+# =====================================================
+# SEND TELEGRAM
+# =====================================================
 
 def send_telegram(message):
 
@@ -665,11 +670,10 @@ def send_telegram(message):
 
         return False
 
-    url = (
+    telegram_url = (
         f"https://api.telegram.org/bot{token}/sendMessage"
     )
 
-    # تقسيم التقرير لتجنب تجاوز حد Telegram
     chunks = []
 
     while len(message) > TELEGRAM_MAX_LENGTH:
@@ -695,7 +699,7 @@ def send_telegram(message):
         for chunk in chunks:
 
             response = requests.post(
-                url,
+                telegram_url,
                 json={
                     "chat_id": chat_id,
                     "text": chunk,
@@ -709,7 +713,7 @@ def send_telegram(message):
             result = response.json()
 
             if not result.get("ok"):
-                print("Telegram لم يؤكد إرسال الرسالة.")
+                print("Telegram لم يؤكد الإرسال.")
                 return False
 
         print("تم إرسال التقرير بنجاح إلى Telegram!")
@@ -723,9 +727,9 @@ def send_telegram(message):
         return False
 
 
-# =========================================================
+# =====================================================
 # MAIN
-# =========================================================
+# =====================================================
 
 def main():
 
@@ -733,7 +737,7 @@ def main():
     print("MOWAJIHI BOT STARTED")
     print("================================\n")
 
-    print(f"النموذج المستعمل: {MODEL}")
+    print(f"النموذج: {MODEL}")
 
     sources = load_sources()
 
@@ -745,9 +749,7 @@ def main():
 
     all_articles = []
 
-    # -----------------------------------------------------
-    # 1. DISCOVER ARTICLES
-    # -----------------------------------------------------
+    # Discover articles
 
     for source in sources:
 
@@ -763,10 +765,10 @@ def main():
 
         discovered = discovered[:MAX_ARTICLES_PER_SOURCE]
 
-        for article in discovered:
-            all_articles.append(article)
+        all_articles.extend(discovered)
 
-    # إزالة التكرار بين المواقع
+    # Remove duplicates
+
     unique_articles = {}
 
     for article in all_articles:
@@ -781,12 +783,9 @@ def main():
     if not all_articles:
 
         print("لا توجد مقالات جديدة.")
-
         return
 
-    # -----------------------------------------------------
-    # 2. EXTRACT ARTICLE CONTENT
-    # -----------------------------------------------------
+    # Extract article content
 
     extracted_articles = []
 
@@ -809,20 +808,11 @@ def main():
     if not extracted_articles:
 
         print("لم نتمكن من استخراج أي مقال.")
-
         return
 
-    # -----------------------------------------------------
-    # 3. GEMINI ANALYSIS
-    # -----------------------------------------------------
+    # Gemini analysis
 
     print("\nكنرسل المقالات إلى Gemini...")
-
-    print(f"النموذج: {MODEL}")
-
-    print(
-        f"عدد المقالات: {len(extracted_articles)}"
-    )
 
     analyzed_articles = analyze_with_gemini(
         extracted_articles
@@ -836,9 +826,7 @@ def main():
 
         return
 
-    # -----------------------------------------------------
-    # 4. BUILD REPORT
-    # -----------------------------------------------------
+    # Build report
 
     report = build_report(analyzed_articles)
 
@@ -848,9 +836,7 @@ def main():
 
     print(report)
 
-    # -----------------------------------------------------
-    # 5. DRY RUN OR SEND
-    # -----------------------------------------------------
+    # Dry run
 
     if DRY_RUN:
 
@@ -861,14 +847,12 @@ def main():
         )
 
         print(
-            "لم يتم تحديث قائمة المقالات المعالجة."
+            "لم يتم تحديث state.json."
         )
 
         return
 
-    # -----------------------------------------------------
-    # 6. SEND TELEGRAM
-    # -----------------------------------------------------
+    # Send report
 
     success = send_telegram(report)
 
@@ -880,17 +864,12 @@ def main():
 
         return
 
-    # -----------------------------------------------------
-    # 7. SAVE PROCESSED ARTICLES
-    # -----------------------------------------------------
+    # Save processed URLs
 
     for article in all_articles:
-
         processed_urls.add(article["url"])
 
-    state["processed_urls"] = list(
-        processed_urls
-    )
+    state["processed_urls"] = list(processed_urls)
 
     save_state(state)
 
@@ -899,22 +878,9 @@ def main():
     print("\nMOWAJIHI BOT FINISHED SUCCESSFULLY")
 
 
-# =========================================================
+# =====================================================
 # ENTRY POINT
-# =========================================================
+# =====================================================
 
 if __name__ == "__main__":
-
     main()
-
-دابا شنو تدير؟
-
-1. دخل إلى "main.py" في GitHub.
-2. اضغط على Edit.
-3. حيد الكود القديم كاملاً.
-4. لصق الكود الجديد كاملاً.
-5. اضغط Commit changes.
-
-ما تبدل حتى ملف آخر دابا. من بعد شغّل GitHub Actions وصيفط ليا النتيجة.
-
-النموذج "gemini-3.5-flash-lite" موجود ضمن النماذج المستقرة حسب توثيق Google، وموجّه كذلك لمهام التصنيف واستخراج المعلومات.
