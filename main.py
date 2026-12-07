@@ -1,5 +1,6 @@
 import json
-from urllib.parse import urljoin
+import re
+from urllib.parse import urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
@@ -8,22 +9,25 @@ from bs4 import BeautifulSoup
 SOURCES_FILE = "sources.json"
 
 KEYWORDS = [
-    "concours",
-    "inscription",
-    "admission",
-    "candidature",
-    "recrutement",
-    "préinscription",
-    "preinscription",
-    "ولوج",
-    "مباراة",
-    "التسجيل",
+    "concours", "inscription", "admission", "candidature",
+    "préinscription", "preinscription", "bourse", "bourses",
+    "bac libre", "libre", "résultat", "resultat",
+    "مباراة", "التسجيل", "منحة", "المنح", "باك حر",
+    "السادس", "التاسعة", "نتائج", "ولوج"
 ]
+
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (compatible; MowajihiBot/1.0)"
+}
 
 
 def read_sources():
     with open(SOURCES_FILE, "r", encoding="utf-8") as file:
         return json.load(file)
+
+
+def clean_text(text):
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def scan_page(page_url, source_name):
@@ -33,58 +37,66 @@ def scan_page(page_url, source_name):
     try:
         response = requests.get(
             page_url,
-            timeout=25,
-            headers={"User-Agent": "Mozilla/5.0 ConcoursMowajihiBot/1.0"},
+            timeout=30,
+            headers=HEADERS
         )
         response.raise_for_status()
-
     except requests.RequestException as error:
         print(f"تعذر فتح الموقع: {error}")
         return []
 
     soup = BeautifulSoup(response.text, "html.parser")
-    found_links = []
+    found = {}
 
     for link in soup.find_all("a", href=True):
-        title = link.get_text(" ", strip=True)
+        title = clean_text(link.get_text(" ", strip=True))
         target_url = urljoin(page_url, link["href"])
 
-        searchable_text = f"{title} {target_url}".lower()
+        if not title or len(title) < 12:
+            continue
 
-        if any(keyword in searchable_text for keyword in KEYWORDS):
-            found_links.append((title or "رابط بلا عنوان", target_url))
+        parsed = urlparse(target_url)
 
-    # حذف الروابط المكررة داخل نفس الصفحة
-    unique_links = list(dict.fromkeys(found_links))
+        if parsed.scheme not in ("http", "https"):
+            continue
 
-    print(f"عدد الروابط المحتملة: {len(unique_links)}")
+        if any(word in title.lower() for word in KEYWORDS):
+            found[target_url] = title
 
-    for title, url in unique_links[:15]:
-        print(f"- {title}\n  {url}")
+    articles = [
+        {"source": source_name, "title": title, "url": url}
+        for url, title in found.items()
+    ]
 
-    if len(unique_links) > 15:
-        print(f"... كاينين {len(unique_links) - 15} روابط أخرى ما تعرضوش هنا.")
+    print(f"عدد المقالات المحتملة: {len(articles)}")
 
-    return unique_links
+    for article in articles:
+        print(f"- {article['title']}\n  {article['url']}")
+
+    return articles
 
 
 def main():
     data = read_sources()
-    total = 0
+    all_articles = []
 
     for source in data.get("sources", []):
         if not source.get("enabled", True):
             continue
 
-        source_name = source.get("name", source.get("id", "موقع"))
+        name = source.get("name", source.get("id", "موقع"))
 
         for page_url in source.get("urls", []):
-            links = scan_page(page_url, source_name)
-            total += len(links)
+            all_articles.extend(scan_page(page_url, name))
 
-    print("\nانتهى الاختبار.")
-    print(f"مجموع الروابط المحتملة: {total}")
-    print("هاد النسخة اختبار فقط: ما صيفطات حتى رسالة وما بدلات حتى ملف.")
+    # إزالة المقالات المكررة حسب الرابط
+    unique_articles = {}
+    for article in all_articles:
+        unique_articles[article["url"]] = article
+
+    print("\n===== النتيجة النهائية =====")
+    print(f"عدد المقالات الفريدة: {len(unique_articles)}")
+    print("اختبار جمع العناوين فقط: لا إرسال لتلغرام ولا تعديل للملفات.")
 
 
 if __name__ == "__main__":
